@@ -37,4 +37,14 @@ export class ScanAttendanceDto {
   @IsISO8601({ strict: true }, { message: 'Marked at must be a valid ISO8601 datetime' })
   @IsOptional()
   readonly markedAt?: string;
+
+  @ApiPropertyOptional({ example: '09:00' })
+  @IsOptional()
+  @IsString()
+  readonly classStartTime?: string;
+
+  @ApiPropertyOptional({ example: '11:00' })
+  @IsOptional()
+  @IsString()
+  readonly classEndTime?: string;
 }

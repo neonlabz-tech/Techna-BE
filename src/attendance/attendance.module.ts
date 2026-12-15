@@ -5,6 +5,10 @@ import { AttendanceController } from './attendance.controller';
 import { AttendanceService } from './attendance.service';
 
 import { Attendance, AttendanceSchema } from './schemas/attendance.schema';
+import {
+  AttendanceSession,
+  AttendanceSessionSchema,
+} from './schemas/attendance-session.schema';
 import { Student, StudentSchema } from '../students/schemas/student.schema';
 import {
   Module as SchoolModule,
@@ -15,6 +19,7 @@ import {
   imports: [
     MongooseModule.forFeature([
       { name: Attendance.name, schema: AttendanceSchema },
+      { name: AttendanceSession.name, schema: AttendanceSessionSchema },
       { name: Student.name, schema: StudentSchema },
       { name: SchoolModule.name, schema: ModuleSchema },
     ]),

@@ -20,6 +20,7 @@ import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { ScanAttendanceDto } from './dto/scan-attendance.dto';
 import { AttendanceReportQueryDto } from './dto/report-query.dto';
 import { UpdateAttendanceDto } from './dto/update-attendance.dto';
+import { StartAttendanceSessionDto } from './dto/attendance-session.dto';
 import { AttendanceDocument } from './schemas/attendance.schema';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -53,8 +54,35 @@ export class AttendanceController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.TEACHER)
   @HttpCode(HttpStatus.OK)
-  findAll(): Promise<AttendanceDocument[]> {
+  findAll(): Promise<any[]> {
     return this.attendanceService.findAll();
+  }
+
+  @Get('sessions')
+  @ApiBearerAuth('access-token')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.TEACHER)
+  @HttpCode(HttpStatus.OK)
+  getSessions(@Query('date') date?: string, @Query('moduleId') moduleId?: string) {
+    return this.attendanceService.getSessions({ date, moduleId });
+  }
+
+  @Post('sessions')
+  @ApiBearerAuth('access-token')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.TEACHER)
+  @HttpCode(HttpStatus.CREATED)
+  startSession(@Body() dto: StartAttendanceSessionDto) {
+    return this.attendanceService.startSession(dto);
+  }
+
+  @Post('sessions/:id/close')
+  @ApiBearerAuth('access-token')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.TEACHER)
+  @HttpCode(HttpStatus.OK)
+  closeSession(@Param('id') id: string) {
+    return this.attendanceService.closeSession(id);
   }
 
   @Get('report')
@@ -84,7 +112,7 @@ export class AttendanceController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.TEACHER)
   @HttpCode(HttpStatus.OK)
-  findOne(@Param('id') id: string): Promise<AttendanceDocument> {
+  findOne(@Param('id') id: string): Promise<any> {
     return this.attendanceService.findOne(id);
   }
 

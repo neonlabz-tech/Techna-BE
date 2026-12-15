@@ -25,6 +25,12 @@ export class Attendance {
 
   @Prop()
   sessionDate?: string;
+
+  @Prop()
+  classStartTime?: string;
+
+  @Prop()
+  classEndTime?: string;
 }
 
 export const AttendanceSchema = SchemaFactory.createForClass(Attendance);

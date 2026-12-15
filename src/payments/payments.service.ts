@@ -58,6 +58,62 @@ export class PaymentsService {
   }
 
   async create(data: CreatePaymentDto) {
+    const payment = await this.createSingleRecord(data, data.transactionId);
+
+    // Send payment confirmation notification to student
+    if (payment.status === 'paid') {
+      void this.notificationsService.notifyPaymentConfirmed({
+        studentId: payment.studentId,
+        studentName: payment.studentName,
+        moduleName: payment.moduleName,
+        amount: payment.amount,
+        receiptNo: payment.receiptNo,
+        paidDate: payment.paidDate,
+      });
+    }
+
+    return payment;
+  }
+
+  async createBulk(items: CreatePaymentDto[]) {
+    if (!items || items.length === 0) {
+      throw new BadRequestException('At least one payment item is required');
+    }
+
+    const transactionId = await this.generateTransactionId();
+    const created: ReturnType<PaymentsService['toPaymentRecord']>[] = [];
+
+    for (const item of items) {
+      const record = await this.createSingleRecord(item, transactionId);
+      created.push(record);
+    }
+
+    // Send a single combined payment confirmation notification for paid items
+    const paidItems = created.filter((p) => p.status === 'paid');
+    if (paidItems.length > 0) {
+      const first = paidItems[0];
+      const totalAmount = paidItems.reduce((sum, p) => sum + (p.amount || 0), 0);
+      const combinedModuleName = paidItems.map((p) => p.moduleName).join(', ');
+      void this.notificationsService.notifyPaymentConfirmed({
+        studentId: first.studentId,
+        studentName: first.studentName,
+        moduleName: combinedModuleName,
+        amount: totalAmount,
+        receiptNo: first.receiptNo,
+        paidDate: first.paidDate,
+      });
+    }
+
+    return created;
+  }
+
+  async remove(id: string) {
+    const deleted = await this.paymentModel.findByIdAndDelete(id).lean();
+    if (!deleted) throw new NotFoundException('Payment not found');
+    return { id: deleted._id?.toString?.() ?? id };
+  }
+
+  private async createSingleRecord(data: CreatePaymentDto, transactionId?: string) {
     const paidDate = this.normalizeDate(data.paidDate);
     const paidMonth = this.getMonthKey(paidDate);
     const feeType = data.feeType ?? 'subject';
@@ -68,8 +124,6 @@ export class PaymentsService {
     let moduleName: string;
 
     if (feeType === 'subject') {
-      // Subjects keep the original rule: real Module record required, and
-      // only ONE payment allowed per (student, module, month).
       if (!data.moduleId) {
         throw new BadRequestException('moduleId is required for subject payments');
       }
@@ -78,13 +132,14 @@ export class PaymentsService {
       moduleId = data.moduleId;
       moduleName = data.moduleName?.trim() || module.name;
     } else {
-      // Admission Fee / ID Card Fee: one-time fees, NOT subjects.
-      // No Module lookup, no moduleId, no monthly-uniqueness check — so
-      // they never collide with a subject's (student, module, month) slot.
       moduleId = undefined;
-      moduleName =
-        data.moduleName?.trim() ||
-        (feeType === 'admission' ? 'Admission Fee' : 'ID Card Fee');
+      const defaultFeeLabels: Record<string, string> = {
+        admission: 'Admission Fee',
+        idcard: 'ID Card Fee',
+        handout: 'Handout Fee',
+        other: 'Other Fee',
+      };
+      moduleName = data.moduleName?.trim() || defaultFeeLabels[feeType] || 'Other Fee';
     }
 
     const receiptNo = data.receiptNo?.trim() || (await this.generateUniqueReceiptNo());
@@ -102,23 +157,20 @@ export class PaymentsService {
       method: data.method,
       status: data.status || 'paid',
       receiptNo,
+      transactionId: transactionId?.trim() || undefined,
       batch: data.batch,
       notes: data.notes,
     });
 
-    // Send payment confirmation notification to student
-    if (payment.status === 'paid') {
-      void this.notificationsService.notifyPaymentConfirmed({
-        studentId: data.studentId,
-        studentName: data.studentName?.trim() || student.name,
-        moduleName,
-        amount: data.amount,
-        receiptNo,
-        paidDate,
-      });
-    }
-
     return this.toPaymentRecord(payment);
+  }
+
+  private async generateTransactionId() {
+    const now = new Date();
+    const datePart = now.toISOString().slice(0, 10).replace(/-/g, '');
+    const timePart = now.toTimeString().slice(0, 8).replace(/:/g, '');
+    const randPart = Math.floor(Math.random() * 900 + 100).toString();
+    return `TXN-${datePart}-${timePart}-${randPart}`;
   }
 
   async update(id: string, dto: UpdatePaymentDto) {
@@ -365,6 +417,7 @@ export class PaymentsService {
       method: payment.method,
       status: payment.status,
       receiptNo: payment.receiptNo,
+      transactionId: payment.transactionId,
       batch: payment.batch,
       notes: payment.notes,
       createdAt: payment.createdAt,
