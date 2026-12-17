@@ -155,6 +155,36 @@ export class NotificationsService {
   }
 
   /**
+   * Class scheduled → auto-notify students in that batch.
+   */
+  async notifyClassScheduled(data: {
+    moduleId: string;
+    moduleName: string;
+    batch: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    venue?: string;
+  }) {
+    const venueText = data.venue ? ` at ${data.venue}` : '';
+    return this.createAndSend({
+      title: `📅 Class Scheduled: ${data.moduleName}`,
+      message: `${data.moduleName} (Batch ${data.batch}) is scheduled on ${data.date} from ${data.startTime} to ${data.endTime}${venueText}.`,
+      type: NotificationType.GENERAL,
+      target: data.batch || 'all',
+      batch: data.batch,
+      moduleId: data.moduleId,
+      moduleName: data.moduleName,
+      metadata: {
+        date: data.date,
+        startTime: data.startTime,
+        endTime: data.endTime,
+        venue: data.venue,
+      },
+    });
+  }
+
+  /**
    * General system notification → auto-send to all or a batch.
    */
   async notifySystem(data: {
@@ -183,13 +213,8 @@ export class NotificationsService {
    * Get notifications for a student. Auto-resolves batch from student record.
    */
   async getStudentNotifications(studentId: string, query: NotificationQueryDto) {
-    const student = await this.studentModel
-      .findById(studentId)
-      .select('batch')
-      .lean();
-
-    const studentBatch = student?.batch || '';
-    const filter = this.buildStudentFilter(studentId, studentBatch, query);
+    const audience = await this.getStudentAudience(studentId);
+    const filter = this.buildStudentFilter(studentId, audience, query);
 
     const [notifications, total] = await Promise.all([
       this.notificationModel
@@ -207,7 +232,7 @@ export class NotificationsService {
     }));
 
     const unreadCount = await this.notificationModel.countDocuments({
-      ...this.buildStudentFilter(studentId, studentBatch),
+      ...this.buildStudentFilter(studentId, audience),
       readBy: { $ne: studentId },
     });
 
@@ -218,15 +243,10 @@ export class NotificationsService {
    * Get unread count for a student.
    */
   async getStudentUnreadCount(studentId: string): Promise<number> {
-    const student = await this.studentModel
-      .findById(studentId)
-      .select('batch')
-      .lean();
-
-    const studentBatch = student?.batch || '';
+    const audience = await this.getStudentAudience(studentId);
 
     return this.notificationModel.countDocuments({
-      ...this.buildStudentFilter(studentId, studentBatch),
+      ...this.buildStudentFilter(studentId, audience),
       readBy: { $ne: studentId },
     });
   }
@@ -252,16 +272,11 @@ export class NotificationsService {
    * Mark all notifications as read.
    */
   async markAllAsRead(studentId: string) {
-    const student = await this.studentModel
-      .findById(studentId)
-      .select('batch')
-      .lean();
-
-    const studentBatch = student?.batch || '';
+    const audience = await this.getStudentAudience(studentId);
 
     await this.notificationModel.updateMany(
       {
-        ...this.buildStudentFilter(studentId, studentBatch),
+        ...this.buildStudentFilter(studentId, audience),
         readBy: { $ne: studentId },
       },
       { $addToSet: { readBy: studentId } },
@@ -294,7 +309,7 @@ export class NotificationsService {
     });
 
     const payload = notification.toObject();
-    this.emitToStudents(payload);
+    void this.emitToStudents(payload);
 
     this.logger.log(`[Auto] ${data.type}: ${data.title} → target: ${data.target}`);
     return payload;
@@ -303,7 +318,7 @@ export class NotificationsService {
   /**
    * Emit notification to the correct student audience via Socket.IO.
    */
-  private emitToStudents(notification: any) {
+  private async emitToStudents(notification: any) {
     const target = notification.target;
 
     if (target === 'all') {
@@ -311,12 +326,30 @@ export class NotificationsService {
     } else if (notification.batch && target === notification.batch) {
       this.gateway.sendToBatch(notification.batch, notification);
     } else {
-      this.gateway.sendToStudent(target, notification);
+      let socketUserId = target;
+      const student = await this.studentModel
+        .findOne({ studentId: target })
+        .select('_id')
+        .lean()
+        .exec();
+      if (student?._id) {
+        socketUserId = String(student._id);
+      }
+      this.gateway.sendToStudent(socketUserId, notification);
     }
+  }
 
-    if (notification.moduleId) {
-      this.gateway.sendToModule(notification.moduleId, notification);
-    }
+  private async getStudentAudience(studentMongoId: string) {
+    const student: any = await this.studentModel
+      .findById(studentMongoId)
+      .select('studentId batch modules')
+      .lean();
+
+    return {
+      studentCode: student?.studentId ? String(student.studentId) : '',
+      batch: student?.batch ? String(student.batch) : '',
+      moduleIds: Array.isArray(student?.modules) ? student.modules.map(String) : [],
+    };
   }
 
   /**
@@ -324,15 +357,19 @@ export class NotificationsService {
    */
   private buildStudentFilter(
     studentId: string,
-    studentBatch: string,
+    audience: { studentCode: string; batch: string; moduleIds: string[] },
     query?: NotificationQueryDto,
   ): any {
+    const targets: any[] = [{ target: 'all' }, { target: studentId }];
+    if (audience.studentCode && audience.studentCode !== studentId) {
+      targets.push({ target: audience.studentCode });
+    }
+    if (audience.batch) {
+      targets.push({ target: audience.batch });
+    }
+
     const filter: any = {
-      $or: [
-        { target: 'all' },
-        { target: studentId },
-        ...(studentBatch ? [{ target: studentBatch }] : []),
-      ],
+      $or: targets,
     };
 
     if (query?.type) {

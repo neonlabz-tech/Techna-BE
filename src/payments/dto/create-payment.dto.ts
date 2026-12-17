@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsNumber, IsOptional, IsString, Matches, Min } from 'class-validator';
+import { IsArray, IsIn, IsNumber, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreatePaymentDto {
@@ -58,6 +58,11 @@ export class CreatePaymentDto {
   @IsString()
   receiptNo?: string;
 
+  @ApiPropertyOptional({ example: 'TXN-20260610-120000-123' })
+  @IsOptional()
+  @IsString()
+  transactionId?: string;
+
   @ApiProperty({ example: '2026 A/L' })
   @IsString()
   batch!: string;
@@ -65,4 +70,12 @@ export class CreatePaymentDto {
   @IsOptional()
   @IsString()
   notes?: string;
+}
+
+export class CreateBulkPaymentDto {
+  @ApiProperty({ type: [CreatePaymentDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreatePaymentDto)
+  items!: CreatePaymentDto[];
 }
