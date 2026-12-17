@@ -16,6 +16,10 @@ import {
   AttendanceSessionDocument,
 } from './schemas/attendance-session.schema';
 import {
+  ClassSchedule,
+  ClassScheduleDocument,
+} from '../classes/schemas/class-schedule.schema';
+import {
   BadRequestException,
   ConflictException,
   InternalServerErrorException,
@@ -47,6 +51,9 @@ export class AttendanceService {
     @InjectModel(AttendanceSession.name)
     private readonly sessionModel: Model<AttendanceSessionDocument>,
 
+    @InjectModel(ClassSchedule.name)
+    private readonly classScheduleModel: Model<ClassScheduleDocument>,
+
     @InjectModel(Student.name)
     private readonly studentModel: Model<Student>,
 
@@ -77,13 +84,26 @@ export class AttendanceService {
       let classEndTime = dto.classEndTime;
 
       if (!classStartTime || !classEndTime) {
-        const session = await this.sessionModel
-          .findOne({ moduleId: dto.moduleId, sessionDate })
+        const scheduledClass = await this.classScheduleModel
+          .findOne({
+            moduleId: dto.moduleId,
+            batch: (studentExists as any).batch,
+            date: sessionDate,
+          })
           .lean()
           .exec();
-        if (session) {
-          classStartTime = classStartTime ?? session.startTime;
-          classEndTime = classEndTime ?? session.endTime;
+        if (scheduledClass) {
+          classStartTime = classStartTime ?? scheduledClass.startTime;
+          classEndTime = classEndTime ?? scheduledClass.endTime;
+        } else {
+          const session = await this.sessionModel
+            .findOne({ moduleId: dto.moduleId, sessionDate })
+            .lean()
+            .exec();
+          if (session) {
+            classStartTime = classStartTime ?? session.startTime;
+            classEndTime = classEndTime ?? session.endTime;
+          }
         }
       }
 
@@ -563,12 +583,17 @@ export class AttendanceService {
   ): Promise<void> {
     const normalizedDate = this.normalizeSessionDate(dto.date);
 
+    const query: Record<string, unknown> = {
+      studentId: dto.studentId,
+      moduleId: dto.moduleId,
+      date: { $regex: `^${normalizedDate}` },
+    };
+    if (dto.classStartTime) {
+      query.classStartTime = dto.classStartTime;
+    }
+
     const existing = await this.attendanceModel
-      .findOne({
-        studentId: dto.studentId,
-        moduleId: dto.moduleId,
-        date: { $regex: `^${normalizedDate}` },
-      })
+      .findOne(query)
       .exec();
 
     if (existing) {

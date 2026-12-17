@@ -9,6 +9,10 @@ import {
   AttendanceSession,
   AttendanceSessionSchema,
 } from './schemas/attendance-session.schema';
+import {
+  ClassSchedule,
+  ClassScheduleSchema,
+} from '../classes/schemas/class-schedule.schema';
 import { Student, StudentSchema } from '../students/schemas/student.schema';
 import {
   Module as SchoolModule,
@@ -20,6 +24,7 @@ import {
     MongooseModule.forFeature([
       { name: Attendance.name, schema: AttendanceSchema },
       { name: AttendanceSession.name, schema: AttendanceSessionSchema },
+      { name: ClassSchedule.name, schema: ClassScheduleSchema },
       { name: Student.name, schema: StudentSchema },
       { name: SchoolModule.name, schema: ModuleSchema },
     ]),

@@ -7,6 +7,7 @@ import * as bcrypt from 'bcryptjs';
 import { Role } from '../enums/role.enum';
 import { EmailService } from '../email/email.service';
 import { Admin, AdminDocument } from '../admin/schemas/admin.schema';
+import { ALL_ADMIN_PAGES } from '../admin/admin-pages';
 
 @Injectable()
 export class AuthService {
@@ -34,12 +35,28 @@ export class AuthService {
         throw new UnauthorizedException('Invalid credentials');
       }
 
+      const isSuperAdmin = Boolean(admin.isSuperAdmin);
+      const allowedPages = isSuperAdmin
+        ? [...ALL_ADMIN_PAGES]
+        : Array.isArray(admin.allowedPages)
+          ? admin.allowedPages
+          : [];
+
       const token = this.jwtService.sign({
         sub: admin._id,
         email: admin.email,
+        name: admin.name || admin.email.split('@')[0],
         role: Role.ADMIN,
+        isSuperAdmin,
+        allowedPages,
       });
-      return { access_token: token, role: Role.ADMIN };
+      return {
+        access_token: token,
+        role: Role.ADMIN,
+        isSuperAdmin,
+        allowedPages,
+        name: admin.name || admin.email.split('@')[0],
+      };
     }
 
     // ── Database lookup — try Student first, then Teacher ─────────────────
@@ -158,10 +175,30 @@ export class AuthService {
 
   async getSession(user: any) {
     if (user.role === Role.ADMIN) {
+      const admin = await this.adminModel
+        .findById(user.userId)
+        .select('-password')
+        .lean();
+
+      if (!admin || !admin.isActive) {
+        throw new UnauthorizedException('Admin account not found or inactive');
+      }
+
+      const isSuperAdmin = Boolean(admin.isSuperAdmin);
+      const allowedPages = isSuperAdmin
+        ? [...ALL_ADMIN_PAGES]
+        : Array.isArray(admin.allowedPages)
+          ? admin.allowedPages
+          : [];
+
       return {
-        userId: 'admin',
-        email: user.email,
+        _id: admin._id,
+        userId: String(admin._id),
+        name: admin.name || admin.email.split('@')[0],
+        email: admin.email,
         role: Role.ADMIN,
+        isSuperAdmin,
+        allowedPages,
       };
     } else if (user.role === Role.STUDENT) {
       const student = await this.studentModel

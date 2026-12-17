@@ -27,6 +27,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       userId: payload.sub,
       email: payload.email,
       role: payload.role,
+      isSuperAdmin: Boolean(payload.isSuperAdmin),
+      allowedPages: Array.isArray(payload.allowedPages) ? payload.allowedPages : [],
     };
   }
 }

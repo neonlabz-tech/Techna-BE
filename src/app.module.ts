@@ -25,6 +25,7 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor'
 
 import { ResultsModule } from './results/results.module';
 import { AnnouncementsModule } from './announcements/announcements.module';
+import { ClassesModule } from './classes/classes.module';
 
 // ← removed JwtAuthGuard and RolesGuard imports (no longer needed here)
 
@@ -62,6 +63,7 @@ import { AnnouncementsModule } from './announcements/announcements.module';
     ResultsModule,
     AnnouncementsModule,
     NotificationsModule,
+    ClassesModule,
   ],
   controllers: [AppController],
   providers: [
