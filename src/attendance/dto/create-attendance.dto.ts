@@ -3,8 +3,9 @@ import {
   IsEnum,
   IsNotEmpty,
   IsISO8601,
+  IsOptional,
 } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateAttendanceDto {
   @ApiProperty({ example: '665f1b2c3d4e5f6789012345' })
@@ -36,4 +37,14 @@ export class CreateAttendanceDto {
   @IsISO8601({ strict: true }, { message: 'Marked at must be a valid ISO8601 datetime' })
   @IsNotEmpty({ message: 'Marked at is required' })
   readonly markedAt!: string;
+
+  @ApiPropertyOptional({ example: '09:00' })
+  @IsOptional()
+  @IsString()
+  readonly classStartTime?: string;
+
+  @ApiPropertyOptional({ example: '11:00' })
+  @IsOptional()
+  @IsString()
+  readonly classEndTime?: string;
 }

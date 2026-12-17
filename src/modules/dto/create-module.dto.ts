@@ -44,10 +44,10 @@ export class CreateModuleDto {
   @IsPositive({ message: 'Fee must be greater than 0' })
   fee!: number;
 
-  @ApiProperty({ example: '2026 A/L' })
+  @ApiPropertyOptional({ example: '2026 A/L' })
+  @IsOptional()
   @IsString({ message: 'Batch must be a string' })
-  @IsNotEmpty({ message: 'Batch is required' })
-  batch!: string;
+  batch?: string;
 
   @ApiProperty({ enum: ['active', 'inactive'], example: 'active' })
   @IsEnum(['active', 'inactive'], { message: 'Status must be either active or inactive' })

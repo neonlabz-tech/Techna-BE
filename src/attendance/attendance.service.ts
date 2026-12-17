@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model } from 'mongoose';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { isValidObjectId, Model, Types } from 'mongoose';
 
 import { Student } from '../students/schemas/student.schema';
 import { Module as SchoolModule, SchoolModuleDocument } from '../modules/schemas/module.schema';
@@ -8,7 +9,16 @@ import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { AttendanceReportQueryDto } from './dto/report-query.dto';
 import { ScanAttendanceDto } from './dto/scan-attendance.dto';
 import { UpdateAttendanceDto } from './dto/update-attendance.dto';
+import { StartAttendanceSessionDto } from './dto/attendance-session.dto';
 import { Attendance, AttendanceDocument } from './schemas/attendance.schema';
+import {
+  AttendanceSession,
+  AttendanceSessionDocument,
+} from './schemas/attendance-session.schema';
+import {
+  ClassSchedule,
+  ClassScheduleDocument,
+} from '../classes/schemas/class-schedule.schema';
 import {
   BadRequestException,
   ConflictException,
@@ -32,9 +42,17 @@ const ATTENDANCE_STATUSES = ['present', 'absent'] as const;
 
 @Injectable()
 export class AttendanceService {
+  private readonly logger = new Logger(AttendanceService.name);
+
   constructor(
     @InjectModel(Attendance.name)
     private readonly attendanceModel: Model<AttendanceDocument>,
+
+    @InjectModel(AttendanceSession.name)
+    private readonly sessionModel: Model<AttendanceSessionDocument>,
+
+    @InjectModel(ClassSchedule.name)
+    private readonly classScheduleModel: Model<ClassScheduleDocument>,
 
     @InjectModel(Student.name)
     private readonly studentModel: Model<Student>,
@@ -62,11 +80,40 @@ export class AttendanceService {
       const dateToUse = dto.date ?? new Date().toISOString();
       const sessionDate = this.normalizeSessionDate(dateToUse);
 
+      let classStartTime = dto.classStartTime;
+      let classEndTime = dto.classEndTime;
+
+      if (!classStartTime || !classEndTime) {
+        const scheduledClass = await this.classScheduleModel
+          .findOne({
+            moduleId: dto.moduleId,
+            batch: (studentExists as any).batch,
+            date: sessionDate,
+          })
+          .lean()
+          .exec();
+        if (scheduledClass) {
+          classStartTime = classStartTime ?? scheduledClass.startTime;
+          classEndTime = classEndTime ?? scheduledClass.endTime;
+        } else {
+          const session = await this.sessionModel
+            .findOne({ moduleId: dto.moduleId, sessionDate })
+            .lean()
+            .exec();
+          if (session) {
+            classStartTime = classStartTime ?? session.startTime;
+            classEndTime = classEndTime ?? session.endTime;
+          }
+        }
+      }
+
       const attendance = await this.attendanceModel.create({
         ...dto,
         studentId: dto.studentId,
         date: dateToUse,
         sessionDate,
+        classStartTime,
+        classEndTime,
       });
 
       return attendance;
@@ -124,6 +171,8 @@ export class AttendanceService {
       date: dto.date ?? new Date().toISOString(),
       status: dto.status ?? 'present',
       markedAt: dto.markedAt ?? new Date().toISOString(),
+      classStartTime: dto.classStartTime,
+      classEndTime: dto.classEndTime,
     });
 
     return {
@@ -134,29 +183,32 @@ export class AttendanceService {
   }
 
 
-  async findAll(): Promise<AttendanceDocument[]> {
-    return this.attendanceModel
+  async findAll(): Promise<any[]> {
+    const records = await this.attendanceModel
       .find()
-      .populate('studentId')
       .sort({ createdAt: -1 })
+      .lean()
       .exec();
+
+    return this.enrichWithStudents(records);
   }
 
-  async findOne(id: string): Promise<AttendanceDocument> {
+  async findOne(id: string): Promise<any> {
     if (!isValidObjectId(id)) {
       throw new BadRequestException('Invalid attendance id');
     }
 
     const attendance = await this.attendanceModel
       .findById(id)
-      .populate('studentId')
+      .lean()
       .exec();
 
     if (!attendance) {
       throw new NotFoundException('Attendance not found');
     }
 
-    return attendance;
+    const [enriched] = await this.enrichWithStudents([attendance]);
+    return enriched;
   }
 
   async update(id: string, dto: UpdateAttendanceDto): Promise<AttendanceDocument> {
@@ -190,17 +242,206 @@ export class AttendanceService {
     }
   }
 
-  async findByStudent(studentId: string): Promise<AttendanceDocument[]> {
-    const student = await this.studentModel.findOne({ studentId });
+  async findByStudent(studentId: string): Promise<any[]> {
+    const orQuery: Record<string, unknown>[] = [{ studentId }];
+    if (isValidObjectId(studentId)) {
+      orQuery.push({ _id: new Types.ObjectId(studentId) });
+    }
+
+    const student = await this.studentModel.findOne({ $or: orQuery }).lean().exec();
 
     if (!student) {
       throw new NotFoundException('Student not found');
     }
 
-    return this.attendanceModel
-      .find({ studentId })
+    const idCandidates = [student.studentId, String((student as any)._id)].filter(Boolean);
+    const records = await this.attendanceModel
+      .find({ studentId: { $in: idCandidates } })
       .sort({ createdAt: -1 })
+      .lean()
       .exec();
+
+    return this.enrichWithStudents(records);
+  }
+
+  async startSession(dto: StartAttendanceSessionDto): Promise<AttendanceSessionDocument> {
+    const moduleRecord = isValidObjectId(dto.moduleId)
+      ? await this.moduleModel.findById(dto.moduleId).lean().exec()
+      : null;
+
+    if (!moduleRecord && !dto.moduleName) {
+      throw new NotFoundException('Module not found');
+    }
+
+    const sessionDate = dto.sessionDate ?? new Date().toISOString().split('T')[0];
+    const moduleName = dto.moduleName?.trim() || moduleRecord?.name || 'Module';
+
+    const session = await this.sessionModel
+      .findOneAndUpdate(
+        { moduleId: dto.moduleId, sessionDate },
+        {
+          $set: {
+            moduleId: dto.moduleId,
+            moduleName,
+            batch: dto.batch,
+            sessionDate,
+            startTime: dto.startTime,
+            endTime: dto.endTime,
+            isClosed: false,
+            closedAt: undefined,
+          },
+        },
+        { upsert: true, new: true, runValidators: true },
+      )
+      .exec();
+
+    return session;
+  }
+
+  async getSessions(query?: { date?: string; moduleId?: string }) {
+    const filter: Record<string, unknown> = {};
+    if (query?.date) filter.sessionDate = query.date;
+    if (query?.moduleId) filter.moduleId = query.moduleId;
+
+    return this.sessionModel
+      .find(filter)
+      .sort({ sessionDate: -1, startTime: 1 })
+      .lean()
+      .exec();
+  }
+
+  async closeSession(sessionId: string) {
+    if (!isValidObjectId(sessionId)) {
+      throw new BadRequestException('Invalid session id');
+    }
+
+    const session = await this.sessionModel.findById(sessionId).exec();
+    if (!session) {
+      throw new NotFoundException('Attendance session not found');
+    }
+
+    const studentFilter: Record<string, unknown> = {
+      status: 'approved',
+      modules: session.moduleId,
+    };
+    if (session.batch) {
+      studentFilter.batch = session.batch;
+    }
+
+    const enrolledStudents = await this.studentModel
+      .find(studentFilter)
+      .select('studentId')
+      .lean()
+      .exec();
+
+    const existingRecords = await this.attendanceModel
+      .find({
+        moduleId: session.moduleId,
+        $or: [
+          { sessionDate: session.sessionDate },
+          { date: { $regex: `^${session.sessionDate}` } },
+        ],
+      })
+      .select('studentId')
+      .lean()
+      .exec();
+
+    const markedSet = new Set(existingRecords.map((r) => r.studentId));
+    const nowIso = new Date().toISOString();
+
+    const missingRecords = enrolledStudents
+      .filter((s) => s.studentId && !markedSet.has(s.studentId))
+      .map((s) => ({
+        studentId: s.studentId,
+        moduleId: session.moduleId,
+        moduleName: session.moduleName,
+        date: session.sessionDate,
+        sessionDate: session.sessionDate,
+        classStartTime: session.startTime,
+        classEndTime: session.endTime,
+        status: 'absent' as const,
+        markedAt: nowIso,
+      }));
+
+    if (missingRecords.length > 0) {
+      await this.attendanceModel.insertMany(missingRecords, { ordered: false }).catch((err) => {
+        this.logger.warn(`Bulk absent insert warning: ${err?.message ?? err}`);
+      });
+    }
+
+    session.isClosed = true;
+    session.closedAt = nowIso;
+    await session.save();
+
+    return {
+      success: true,
+      session,
+      absentMarkedCount: missingRecords.length,
+    };
+  }
+
+  @Cron(CronExpression.EVERY_MINUTE)
+  async handleExpiredSessions() {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const nowTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    const openSessions = await this.sessionModel
+      .find({
+        isClosed: false,
+        $or: [
+          { sessionDate: { $lt: today } },
+          { sessionDate: today, endTime: { $lte: nowTime } },
+        ],
+      })
+      .lean()
+      .exec();
+
+    for (const session of openSessions) {
+      try {
+        await this.closeSession(String(session._id));
+      } catch (err) {
+        this.logger.error(
+          `Failed to auto-close session ${session._id}: ${(err as Error)?.message ?? err}`,
+        );
+      }
+    }
+  }
+
+  private async enrichWithStudents(records: any[]) {
+    if (!records || records.length === 0) return [];
+
+    const rawIds = [...new Set(records.map((r) => String(r.studentId ?? '')).filter(Boolean))];
+    const objectIds = rawIds
+      .filter((id) => isValidObjectId(id))
+      .map((id) => new Types.ObjectId(id));
+
+    const students = await this.studentModel
+      .find({
+        $or: [
+          { studentId: { $in: rawIds } },
+          ...(objectIds.length > 0 ? [{ _id: { $in: objectIds } }] : []),
+        ],
+      })
+      .select('_id studentId fullNameEnglish')
+      .lean()
+      .exec();
+
+    const byKey = new Map<string, { studentId: string; fullNameEnglish?: string }>();
+    students.forEach((s: any) => {
+      if (s.studentId) byKey.set(String(s.studentId), s);
+      if (s._id) byKey.set(String(s._id), s);
+    });
+
+    return records.map((r) => {
+      const rawKey = String(r.studentId ?? '');
+      const student = byKey.get(rawKey);
+      return {
+        ...r,
+        studentId: student?.studentId ?? rawKey,
+        studentName: student?.fullNameEnglish ?? student?.studentId ?? rawKey,
+      };
+    });
   }
 
   async getReport(query: AttendanceReportQueryDto) {
@@ -342,12 +583,17 @@ export class AttendanceService {
   ): Promise<void> {
     const normalizedDate = this.normalizeSessionDate(dto.date);
 
+    const query: Record<string, unknown> = {
+      studentId: dto.studentId,
+      moduleId: dto.moduleId,
+      date: { $regex: `^${normalizedDate}` },
+    };
+    if (dto.classStartTime) {
+      query.classStartTime = dto.classStartTime;
+    }
+
     const existing = await this.attendanceModel
-      .findOne({
-        studentId: dto.studentId,
-        moduleId: dto.moduleId,
-        date: { $regex: `^${normalizedDate}` },
-      })
+      .findOne(query)
       .exec();
 
     if (existing) {

@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
@@ -16,7 +17,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../decorators/roles.decorator';
 import { Role } from '../enums/role.enum';
-import { CreatePaymentDto } from './dto/create-payment.dto';
+import { CreateBulkPaymentDto, CreatePaymentDto } from './dto/create-payment.dto';
 import { UpdatePaymentDto } from './dto/update-payment.dto';
 import { PaymentTrackingQueryDto } from './dto/payment-tracking-query.dto';
 
@@ -63,6 +64,15 @@ export class PaymentsController {
     return this.paymentsService.getStudentTracking(studentId, query);
   }
 
+  // ─── POST /api/payments/bulk  (admin only) ──────────────────────────────────
+  @Post('bulk')
+  @Roles(Role.ADMIN)
+  async createBulk(@Body() body: CreateBulkPaymentDto) {
+    const payments = await this.paymentsService.createBulk(body.items);
+
+    return { success: true, payments };
+  }
+
   // ─── POST /api/payments  (admin only) ───────────────────────────────────────
   @Post()
   @Roles(Role.ADMIN)
@@ -79,5 +89,12 @@ export class PaymentsController {
     const payment = await this.paymentsService.update(id, dto);
 
     return { success: true, payment };
+  }
+
+  // ─── DELETE /api/payments/:id  (admin only) ─────────────────────────────────
+  @Delete(':id')
+  @Roles(Role.ADMIN)
+  async remove(@Param('id') id: string) {
+    return this.paymentsService.remove(id);
   }
 }

@@ -42,6 +42,9 @@ export class Payment {
   @Prop({ required: true, unique: true })
   receiptNo!: string;
 
+  @Prop()
+  transactionId?: string;
+
   @Prop({ required: true })
   batch!: string;
 

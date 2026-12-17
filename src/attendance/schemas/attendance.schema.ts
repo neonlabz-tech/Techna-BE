@@ -25,13 +25,19 @@ export class Attendance {
 
   @Prop()
   sessionDate?: string;
+
+  @Prop()
+  classStartTime?: string;
+
+  @Prop()
+  classEndTime?: string;
 }
 
 export const AttendanceSchema = SchemaFactory.createForClass(Attendance);
 
-// Database-level duplicate prevention: one record per student/module/day.
-// sparse:true excludes pre-existing records that lack sessionDate.
+// Database-level duplicate prevention: one record per student/module/day/classStartTime.
+// sparse:true excludes pre-existing records that lack sessionDate/classStartTime.
 AttendanceSchema.index(
-  { studentId: 1, moduleId: 1, sessionDate: 1 },
-  { unique: true, sparse: true, name: 'unique_attendance_per_session' },
+  { studentId: 1, moduleId: 1, sessionDate: 1, classStartTime: 1 },
+  { unique: true, sparse: true, name: 'unique_attendance_per_class_slot' },
 );

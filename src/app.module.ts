@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ScheduleModule } from '@nestjs/schedule';
 
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -24,6 +25,7 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor'
 
 import { ResultsModule } from './results/results.module';
 import { AnnouncementsModule } from './announcements/announcements.module';
+import { ClassesModule } from './classes/classes.module';
 
 // ← removed JwtAuthGuard and RolesGuard imports (no longer needed here)
 
@@ -35,6 +37,8 @@ import { AnnouncementsModule } from './announcements/announcements.module';
       envFilePath: '.env',
       validate: validateEnvironment,
     }),
+
+    ScheduleModule.forRoot(),
 
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
@@ -59,6 +63,7 @@ import { AnnouncementsModule } from './announcements/announcements.module';
     ResultsModule,
     AnnouncementsModule,
     NotificationsModule,
+    ClassesModule,
   ],
   controllers: [AppController],
   providers: [
