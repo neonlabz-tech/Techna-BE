@@ -12,11 +12,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBody } from '@nestjs/swagger';
-import {
-  AdminService,
-  CreateAdminDto,
-  UpdateAdminDto,
-} from './admin.service';
+import { AdminService } from './admin.service';
+import type { CreateAdminDto, UpdateAdminDto } from './admin.service';
 import { Public } from '../auth/public.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { SuperAdminGuard } from './super-admin.guard';

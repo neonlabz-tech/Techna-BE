@@ -11,6 +11,9 @@ export class Announcement {
   @Prop({ required: true })
   date!: string;
 
+  @Prop({ required: false })
+  expiryDate?: string;
+
   @Prop({ required: true, default: 'All Students' })
   audience!: 'All Students';
 
