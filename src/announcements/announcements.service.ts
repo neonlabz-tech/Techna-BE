@@ -16,17 +16,33 @@ export class AnnouncementsService {
     private readonly announcementModel: Model<AnnouncementDocument>,
   ) {}
 
+  private getTodayColomboStr(): string {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Colombo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  }
+
   async create(dto: CreateAnnouncementDto) {
     return this.announcementModel.create({
       ...dto,
+      expiryDate: dto.expiryDate?.trim() || undefined,
       audience: 'All Students',
       batch: dto.batch?.trim() || 'None',
       author: dto.author || 'Super Admin',
     });
   }
 
-  async findAll() {
-    return this.announcementModel.find().sort({ createdAt: -1 });
+  async findAll(includeExpired = false) {
+    const items = await this.announcementModel.find().sort({ createdAt: -1 });
+    if (includeExpired) return items;
+
+    const todayStr = this.getTodayColomboStr();
+    return items.filter(
+      (item) => !item.expiryDate || item.expiryDate >= todayStr,
+    );
   }
 
   async update(id: string, dto: UpdateAnnouncementDto) {
@@ -34,6 +50,7 @@ export class AnnouncementsService {
       id,
       {
         ...dto,
+        expiryDate: dto.expiryDate?.trim() || '',
         audience: 'All Students',
         batch: dto.batch?.trim() || 'None',
         author: dto.author || 'Super Admin',

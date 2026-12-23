@@ -222,18 +222,21 @@ export class ExamNoticesService {
     // Published results from results collection (marks + grades)
     const resultDocs = await this.resultModel
       .find({ studentId })
-      .sort({ createdAt: -1 })
+      .sort({ publishedAt: -1, updatedAt: -1, createdAt: -1 })
       .lean();
 
     // Flatten per-module results across all result documents
-    const allModuleResults = resultDocs.flatMap((doc) =>
-      (doc.modules || []).map((m) => ({
+    const allModuleResults = resultDocs.flatMap((doc: any) =>
+      (doc.modules || []).map((m: any) => ({
         moduleName: m.moduleName,
         examType: m.examType as string,
         examTypeDescription: getExamTypeDescription(m.examType as string),
         marks: m.marks,
         grade: m.grade as string,
         result: (m.grade !== 'F' ? 'pass' : 'fail') as string,
+        createdAt: doc.createdAt ?? null,
+        updatedAt: doc.updatedAt ?? null,
+        publishedAt: doc.publishedAt ?? null,
       })),
     );
 
@@ -271,6 +274,9 @@ export class ExamNoticesService {
         grade: matched?.grade ?? null,
         result: matched?.result ?? null,
         hasResult: !!matched,
+        createdAt: matched?.createdAt ?? null,
+        updatedAt: matched?.updatedAt ?? null,
+        publishedAt: matched?.publishedAt ?? null,
       };
     });
 
@@ -294,6 +300,9 @@ export class ExamNoticesService {
         grade: r.grade,
         result: r.result,
         hasResult: true,
+        createdAt: r.createdAt ?? null,
+        updatedAt: r.updatedAt ?? null,
+        publishedAt: r.publishedAt ?? null,
       }));
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

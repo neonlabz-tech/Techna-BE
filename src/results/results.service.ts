@@ -107,7 +107,7 @@ export class ResultsService {
   async findByStudentId(studentId: string) {
     const results = await this.resultModel
       .find({ studentId })
-      .sort({ createdAt: -1 })
+      .sort({ publishedAt: -1, updatedAt: -1, createdAt: -1 })
       .lean();
 
     return results.map((result) =>

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 
 import { AnnouncementsService } from './announcements.service';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
@@ -14,8 +14,8 @@ export class AnnouncementsController {
   }
 
   @Get()
-  findAll() {
-    return this.announcementsService.findAll();
+  findAll(@Query('includeExpired') includeExpired?: string) {
+    return this.announcementsService.findAll(includeExpired === 'true');
   }
 
   @Patch(':id')
