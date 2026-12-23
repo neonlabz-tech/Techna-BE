@@ -9,6 +9,10 @@ export class CreateAnnouncementDto {
   @IsNotEmpty()
   date!: string;
 
+  @IsOptional()
+  @IsString()
+  expiryDate?: string;
+
   @IsString()
   @IsIn(['All Students'])
   audience: 'All Students' = 'All Students';

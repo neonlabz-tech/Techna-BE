@@ -50,9 +50,25 @@ export class PaymentsService {
     return list;
   }
 
+  private async resolveStudentPaymentIds(studentId: string): Promise<string[]> {
+    const ids = new Set<string>([studentId]);
+    const orConditions: any[] = [{ studentId }];
+    if (Types.ObjectId.isValid(studentId)) {
+      orConditions.push({ _id: new Types.ObjectId(studentId) });
+    }
+    const student: any = await this.studentModel
+      .findOne({ $or: orConditions })
+      .select('_id studentId')
+      .lean();
+    if (student?._id) ids.add(student._id.toString());
+    if (student?.studentId) ids.add(student.studentId);
+    return Array.from(ids);
+  }
+
   async findByStudent(studentId: string) {
+    const candidateIds = await this.resolveStudentPaymentIds(studentId);
     return this.paymentModel
-      .find({ studentId })
+      .find({ studentId: { $in: candidateIds } })
       .sort({ paidDate: -1, createdAt: -1 })
       .lean();
   }
@@ -244,9 +260,10 @@ export class PaymentsService {
     moduleId: string | undefined,
     range: { from: string; to: string; months: string[] },
   ) {
+    const candidateIds = await this.resolveStudentPaymentIds(studentId);
     const payments = await this.paymentModel
       .find({
-        studentId,
+        studentId: { $in: candidateIds },
         ...(moduleId ? { moduleId } : {}),
         paidDate: {
           $gte: `${range.from}-01`,
